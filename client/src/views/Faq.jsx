@@ -63,7 +63,7 @@ const FAQ_GROUPS = [
     items: [
       {
         q: "Which file format should I upload?",
-        a: "We accept .STL, .OBJ, .3MF, .AMF, .PLY, .GLB and .GLTF files up to 100MB. Every file is previewed exactly as-uploaded in the 3D viewer.",
+        a: "We accept .STL, .OBJ, .STEP and .STP files up to 100MB. STL and OBJ files are previewed in the 3D viewer; STEP files are accepted for quoting and reviewed by our team.",
       },
       {
         q: "How is the 3D print price calculated?",

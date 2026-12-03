@@ -75,12 +75,12 @@ const printFileUpload = multer({
   storage: printFileStorage,
   limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
   fileFilter: (req, file, cb) => {
-    const allowedExtensions = [".stl", ".obj", ".3mf", ".amf", ".ply", ".glb", ".gltf"];
+    const allowedExtensions = [".stl", ".obj", ".step", ".stp"];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowedExtensions.includes(ext)) {
       return cb(null, true);
     }
-    cb(new Error("Only 3D model files are allowed (.STL, .OBJ, .3MF, .AMF, .PLY, .GLB, .GLTF)"));
+    cb(new Error("Only 3D model files are allowed (.STL, .OBJ, .STEP, .STP)"));
   },
 });
 
@@ -118,12 +118,12 @@ const sliceFileUpload = multer({
   }),
   limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
   fileFilter: (req, file, cb) => {
-    const allowedExtensions = [".stl", ".obj", ".3mf", ".amf", ".ply", ".glb", ".gltf"];
+    const allowedExtensions = [".stl", ".obj", ".step", ".stp"];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowedExtensions.includes(ext)) {
       return cb(null, true);
     }
-    cb(new Error("Only 3D model files are allowed (.STL, .OBJ, .3MF, .AMF, .PLY, .GLB, .GLTF)"));
+    cb(new Error("Only 3D model files are allowed (.STL, .OBJ, .STEP, .STP)"));
   },
 });
 
@@ -149,10 +149,10 @@ const printQrUpload = multer({
       if (extname && mimetype) return cb(null, true);
       return cb(new Error("Payment screenshot must be an image (jpeg, jpg, png, gif, webp)"));
     }
-    const allowedExtensions = [".stl", ".obj", ".3mf", ".amf", ".ply", ".glb", ".gltf"];
+    const allowedExtensions = [".stl", ".obj", ".step", ".stp"];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowedExtensions.includes(ext)) return cb(null, true);
-    cb(new Error("Only 3D model files are allowed (.STL, .OBJ, .3MF, .AMF, .PLY, .GLB, .GLTF)"));
+    cb(new Error("Only 3D model files are allowed (.STL, .OBJ, .STEP, .STP)"));
   },
 }).fields([
   { name: "file", maxCount: 1 },

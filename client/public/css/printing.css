@@ -1612,6 +1612,56 @@
   margin-top: 4px;
 }
 
+/* Cut and Print button (offered when a model exceeds the build volume) */
+.btn-cut-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--pr-dark);
+  color: var(--pr-white);
+  border: none;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-top: 4px;
+}
+
+.btn-cut-print:hover {
+  background: var(--pr-primary);
+  box-shadow: var(--pr-shadow-sm);
+}
+
+.cut-print-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #0f766e;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  margin-top: 4px;
+}
+
+/* STEP file accepted info banner (no 3D preview in this build) */
+.mv-info-pill {
+  max-width: 92%;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #92400e;
+  text-align: center;
+  box-shadow: var(--pr-shadow-md);
+}
+
 .summary-oversized-alert {
   display: flex;
   align-items: flex-start;
@@ -1924,7 +1974,8 @@
 }
 
 .quote-field input,
-.quote-field textarea {
+.quote-field textarea,
+.quote-field select {
   width: 100%;
   padding: 9px 12px;
   border: 1.5px solid var(--pr-gray-200);
@@ -1935,14 +1986,16 @@
 }
 
 .quote-field input:focus,
-.quote-field textarea:focus {
+.quote-field textarea:focus,
+.quote-field select:focus {
   outline: none;
   border-color: #ff7508;
   box-shadow: 0 0 0 3px rgba(255, 117, 8, 0.12);
 }
 
 .quote-field input:disabled,
-.quote-field textarea:disabled {
+.quote-field textarea:disabled,
+.quote-field select:disabled {
   background: var(--pr-gray-100);
 }
 

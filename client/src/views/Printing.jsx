@@ -47,6 +47,13 @@ const QUALITY_OPTIONS = [
 // Infill density (%) — interior fill of the print.
 const INFILL_OPTIONS = [15, 20, 25, 30, 40, 50];
 
+// A friendly shortcut to the technical settings the pricing engine uses.
+const STRENGTH_OPTIONS = [
+  { value: "light", label: "Light", hint: "Display & prototypes", infill: 15, walls: 2 },
+  { value: "standard", label: "Standard", hint: "Everyday parts", infill: 20, walls: 2 },
+  { value: "strong", label: "Strong", hint: "Functional parts", infill: 40, walls: 3 },
+];
+
 const layerHeightForQuality = (quality) =>
   QUALITY_OPTIONS.find((q) => q.value === quality)?.layerHeight ?? 0.2;
 
@@ -60,6 +67,9 @@ const blankQuoteForm = () => ({
   city: "",
   state: "",
   pincode: "",
+  projectUse: "",
+  neededBy: "",
+  notes: "",
 });
 
 const formatRupees = (amount) =>
@@ -139,9 +149,30 @@ export default function Printing() {
   // Print quality (layer height) + infill density — affect the live price estimate.
   const [printQuality, setPrintQuality] = useState("standard");
   const [infillDensity, setInfillDensity] = useState(20);
+  const [printStrength, setPrintStrength] = useState("standard");
+  const [wallLoops, setWallLoops] = useState(2);
+  const [surfaceFinish, setSurfaceFinish] = useState("standard");
   // Delivery method: 'delivery' (Delhivery charges apply) or 'pickup' (local, none).
   const [deliveryMethod, setDeliveryMethod] = useState("delivery");
   const layerHeightMm = layerHeightForQuality(printQuality);
+
+  // Cut and Print: when a model exceeds the build volume, the user can opt into
+  // splitting it into smaller printable sections (each within 330 × 320 × 325 mm)
+  // so pricing can still be calculated instead of being blocked.
+  const [cutAndPrint, setCutAndPrint] = useState(false);
+
+  // Estimated number of printable sections when Cut and Print is active.
+  const sectionCount = useMemo(() => {
+    if (!isOversized || !cutAndPrint) return 1;
+    const { x, y, z } = modelAnalysis.dimensions || {};
+    const sx = Math.max(1, Math.ceil((x || 0) / MAX_PRINT_WIDTH_MM));
+    const sy = Math.max(1, Math.ceil((y || 0) / MAX_PRINT_DEPTH_MM));
+    const sz = Math.max(1, Math.ceil((z || 0) / MAX_PRINT_HEIGHT_MM));
+    return sx * sy * sz;
+  }, [isOversized, cutAndPrint, modelAnalysis.dimensions]);
+
+  // STEP files are accepted for quoting but have no instant preview/analysis.
+  const isStepFile = Boolean(modelAnalysis?.previewUnavailable);
 
   /* =========================================================
      WHATSAPP QUOTE MODAL STATE
@@ -302,24 +333,37 @@ export default function Printing() {
       };
   const summaryQuantity = hasUploadedModel ? quantity : 0;
 
+  // Instant pricing / QR payment requires a weight (excludes STEP files).
+  const canRequestQuote =
+    hasUploadedModel && (!isOversized || cutAndPrint) && (modelAnalysis?.weightGrams || 0) > 0;
+  // WhatsApp quotes need no instant pricing — STEP files are allowed here.
+  const canSendWhatsAppQuote = hasUploadedModel && (!isOversized || cutAndPrint);
+
   const pricingPayload = useMemo(() => {
+    // STEP files have no auto-analysis (zero weight), so there is nothing to
+    // price instantly — our team confirms pricing for STEP uploads.
+    if (isStepFile) return null;
     if (!selectedMaterial || !modelAnalysis || (modelAnalysis.weightGrams || 0) <= 0) return null;
     const payload = {
       estimated_weight: modelAnalysis.weightGrams,
       material_id: selectedMaterial.id,
       infill_density: infillDensity,
       layer_height: layerHeightMm,
-      wall_loops: 2,
-      surface_finish: "standard",
+      wall_loops: wallLoops,
+      surface_finish: surfaceFinish,
       quantity,
       surface_area_cm2: modelAnalysis.surfaceAreaCm2,
       support_volume_cm3: modelAnalysis.supportVolumeCm3,
+      // Cut and Print: model is split into sections that each fit the build
+      // volume so accurate pricing can be calculated for oversized models.
+      cut_and_print: cutAndPrint ? 1 : 0,
+      section_count: sectionCount,
     };
     if (selectedColor?.id !== "custom" && selectedColor?.id) {
       payload.color_id = selectedColor.id;
     }
     return payload;
-  }, [selectedMaterial, selectedColor, modelAnalysis, quantity, infillDensity, layerHeightMm]);
+  }, [selectedMaterial, selectedColor, modelAnalysis, quantity, infillDensity, layerHeightMm, wallLoops, surfaceFinish, cutAndPrint, sectionCount, isStepFile]);
 
   useEffect(() => {
     if (!hasUploadedModel || !pricingPayload) {
@@ -455,7 +499,7 @@ export default function Printing() {
      with the customer details + hosted model-file link.
      ========================================================= */
   const openQuoteModal = (mode = "whatsapp") => {
-    if (!hasUploadedModel || !modelAnalysis || (modelAnalysis?.weightGrams || 0) <= 0) {
+    if (!hasUploadedModel || !modelAnalysis) {
       toast.warning("Please upload a 3D model first.");
       return;
     }
@@ -463,9 +507,15 @@ export default function Printing() {
       toast.error("UPI payments are not configured yet. Please contact us for a quote.");
       return;
     }
-    if (isOversized) {
+    // QR payment needs instant pricing, which STEP files (no auto-analysis)
+    // and unanalyzed models can't provide — offer WhatsApp quote instead.
+    if (mode === "qr" && (isStepFile || (modelAnalysis?.weightGrams || 0) <= 0)) {
+      toast.warning("Instant pricing unavailable for this file — please use 'Send a WhatsApp Quote' instead.");
+      return;
+    }
+    if (isOversized && !cutAndPrint) {
       toast.error(
-        `Model exceeds maximum printable volume (${MAX_PRINT_WIDTH_MM === -1 ? "No limit" : MAX_PRINT_WIDTH_MM + "mm"} × ${MAX_PRINT_DEPTH_MM === -1 ? "No limit" : MAX_PRINT_DEPTH_MM + "mm"} × ${MAX_PRINT_HEIGHT_MM === -1 ? "No limit" : MAX_PRINT_HEIGHT_MM + "mm"}). Please scale down your model.`
+        `Model exceeds maximum printable volume (330 × 320 × 325 mm). Enable "Cut and Print" to split it into printable sections and get a price.`
       );
       return;
     }
@@ -613,8 +663,9 @@ export default function Printing() {
       formData.append("quantity", String(quantity));
       formData.append("infill_density", String(infillDensity));
       formData.append("layer_height", String(layerHeightMm));
-      formData.append("wall_loops", "2");
-      formData.append("surface_finish", "standard");
+      formData.append("wall_loops", String(wallLoops));
+      formData.append("surface_finish", surfaceFinish);
+      formData.append("strength", printStrength);
       formData.append("delivery_option", deliveryMethod === "pickup" ? "pickup" : "delivery");
       formData.append("shipping_cost", String(deliveryMethod === "pickup" ? 0 : qrDeliveryCharge));
       formData.append("estimated_weight", modelAnalysis.weightGrams);
@@ -623,6 +674,11 @@ export default function Printing() {
       formData.append("dimension_x", modelAnalysis.dimensions?.x ?? "");
       formData.append("dimension_y", modelAnalysis.dimensions?.y ?? "");
       formData.append("dimension_z", modelAnalysis.dimensions?.z ?? "");
+      formData.append("cut_and_print", String(cutAndPrint ? 1 : 0));
+      formData.append("section_count", String(sectionCount));
+      formData.append("project_use", quoteForm.projectUse.trim());
+      formData.append("needed_by", quoteForm.neededBy.trim());
+      formData.append("customer_notes", quoteForm.notes.trim());
 
       const res = await printingService.createQrOrder(formData);
       if (!res.data?.success) {
@@ -709,6 +765,16 @@ export default function Printing() {
       formData.append("dimension_x", modelAnalysis.dimensions.x);
       formData.append("dimension_y", modelAnalysis.dimensions.y);
       formData.append("dimension_z", modelAnalysis.dimensions.z);
+      formData.append("infill_density", String(infillDensity));
+      formData.append("layer_height", String(layerHeightMm));
+      formData.append("wall_loops", String(wallLoops));
+      formData.append("strength", printStrength);
+      formData.append("surface_finish", surfaceFinish);
+      formData.append("cut_and_print", String(cutAndPrint ? 1 : 0));
+      formData.append("section_count", String(sectionCount));
+      formData.append("project_use", quoteForm.projectUse.trim());
+      formData.append("needed_by", quoteForm.neededBy.trim());
+      formData.append("customer_notes", quoteForm.notes.trim());
 
       const res = await printingService.sendQuote(formData);
       const whatsappUrl = res.data?.whatsapp_url;
@@ -800,7 +866,7 @@ export default function Printing() {
               <div className="step-badge">1</div>
               <div className="step-content">
                 <span className="step-title">Upload Model</span>
-                <span className="step-subtitle">Upload your 3D file (STL, OBJ, 3MF…)</span>
+                <span className="step-subtitle">Upload your 3D file (STL, OBJ, STEP)</span>
               </div>
             </div>
 
@@ -903,12 +969,26 @@ export default function Printing() {
                           <div className="dimension-warning-pill">
                             <AlertTriangle size={13} />
                             <span>
-                              Exceeds max build volume (
-                              {MAX_PRINT_WIDTH_MM === -1 ? "∞" : `${MAX_PRINT_WIDTH_MM}`} ×{" "}
-                              {MAX_PRINT_DEPTH_MM === -1 ? "∞" : `${MAX_PRINT_DEPTH_MM}`} ×{" "}
-                              {MAX_PRINT_HEIGHT_MM === -1 ? "∞" : `${MAX_PRINT_HEIGHT_MM}`} mm)
+                              Exceeds max build volume (330 × 320 × 325 mm)
                             </span>
                           </div>
+                          {!cutAndPrint && (
+                            <button
+                              type="button"
+                              className="btn-cut-print"
+                              onClick={() => setCutAndPrint(true)}
+                              title="Split model into printable sections"
+                            >
+                              Cut and Print
+                            </button>
+                          )}
+                          {cutAndPrint && (
+                            <div className="cut-print-active-pill">
+                              <span style={{ fontWeight: 600 }}>Cut and Print active</span>{" "}
+                              — model will be split into {sectionCount} printable section
+                              {sectionCount !== 1 ? "s" : ""} (each ≤ 330 × 320 × 325 mm)
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1101,6 +1181,45 @@ export default function Printing() {
                     </div>
                   </div>
                 </div>
+
+                {/* Strength and finish make the quote brief useful to both
+                    first-time customers and the production team. */}
+                <div className="options-row-flex">
+                  <div>
+                    <div className="option-group-label">Part Strength</div>
+                    <div className="option-pills">
+                      {STRENGTH_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`option-pill ${printStrength === option.value ? "active" : ""}`}
+                          onClick={() => {
+                            setPrintStrength(option.value);
+                            setInfillDensity(option.infill);
+                            setWallLoops(option.walls);
+                          }}
+                        >
+                          <span className="option-pill-label">{option.label}</span>
+                          <span className="option-pill-hint">{option.hint}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="material-select-hint">Sets {infillDensity}% infill and {wallLoops} wall loops; you can fine-tune infill above.</div>
+                  </div>
+                  <div>
+                    <div className="option-group-label">Surface Finish</div>
+                    <div className="option-pills">
+                      <button type="button" className={`option-pill ${surfaceFinish === "standard" ? "active" : ""}`} onClick={() => setSurfaceFinish("standard")}>
+                        <span className="option-pill-label">Standard</span>
+                        <span className="option-pill-hint">As-printed finish</span>
+                      </button>
+                      <button type="button" className={`option-pill ${surfaceFinish === "smooth" ? "active" : ""}`} onClick={() => setSurfaceFinish("smooth")}>
+                        <span className="option-pill-label">Smooth</span>
+                        <span className="option-pill-hint">Post-processing quote</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1198,17 +1317,31 @@ export default function Printing() {
                   </div>
                 </div>
 
-                {/* Oversized Warning Alert */}
+                {/* Oversized Warning Alert + Cut and Print option */}
                 {hasUploadedModel && isOversized && (
                   <div className="summary-oversized-alert">
                     <AlertTriangle size={18} className="flex-shrink-0" />
-                    <span>
-                      Model exceeds maximum build volume (
-                      {MAX_PRINT_WIDTH_MM === -1 ? "∞" : `${MAX_PRINT_WIDTH_MM}`} ×{" "}
-                      {MAX_PRINT_DEPTH_MM === -1 ? "∞" : `${MAX_PRINT_DEPTH_MM}`} ×{" "}
-                      {MAX_PRINT_HEIGHT_MM === -1 ? "∞" : `${MAX_PRINT_HEIGHT_MM}`} mm).
-                      Please scale down to request a quote.
-                    </span>
+                    {cutAndPrint ? (
+                      <span>
+                        Cut and Print active — model will be split into{" "}
+                        {sectionCount} printable section{sectionCount !== 1 ? "s" : ""} (each ≤ 330 ×
+                        320 × 325 mm) so an accurate price can be calculated.
+                      </span>
+                    ) : (
+                      <>
+                        <span>
+                          Model exceeds maximum build volume (330 × 320 × 325 mm).{" "}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-cut-print"
+                          onClick={() => setCutAndPrint(true)}
+                          title="Split model into printable sections"
+                        >
+                          Enable Cut and Print
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1246,7 +1379,7 @@ export default function Printing() {
                     type="button"
                     className="btn-buy-now"
                     onClick={() => openQuoteModal("whatsapp")}
-                    disabled={!hasUploadedModel || isOversized}
+                    disabled={!canSendWhatsAppQuote}
                     title="Send your model + details on WhatsApp for a price quote"
                   >
                     <MessageCircle size={18} />
@@ -1256,7 +1389,7 @@ export default function Printing() {
                     type="button"
                     className="btn-buy-now"
                     onClick={() => openQuoteModal("qr")}
-                    disabled={!hasUploadedModel || isOversized}
+                    disabled={!canRequestQuote}
                     style={{ backgroundColor: "#0f766e", borderColor: "#0f766e" }}
                     title="Pay instantly via UPI QR and get your invoice emailed"
                   >
@@ -1469,6 +1602,37 @@ export default function Printing() {
                       onChange={(e) => setQuoteForm((f) => ({ ...f, pincode: e.target.value }))}
                       placeholder="Pincode"
                       inputMode="numeric"
+                      disabled={sendingQuote}
+                    />
+                  </label>
+                  <label className="quote-field"><span>What is this part for?</span>
+                    <select
+                      value={quoteForm.projectUse}
+                      onChange={(e) => setQuoteForm((f) => ({ ...f, projectUse: e.target.value }))}
+                      disabled={sendingQuote}
+                    >
+                      <option value="">Select (optional)</option>
+                      <option value="Prototype">Prototype</option>
+                      <option value="Functional replacement part">Functional replacement part</option>
+                      <option value="Display / miniature">Display / miniature</option>
+                      <option value="Production batch">Production batch</option>
+                      <option value="Education / hobby">Education / hobby</option>
+                    </select>
+                  </label>
+                  <label className="quote-field"><span>Needed by</span>
+                    <input
+                      value={quoteForm.neededBy}
+                      onChange={(e) => setQuoteForm((f) => ({ ...f, neededBy: e.target.value }))}
+                      placeholder="e.g. No rush, 15 Dec, ASAP"
+                      disabled={sendingQuote}
+                    />
+                  </label>
+                  <label className="quote-field span-2"><span>Print notes</span>
+                    <textarea
+                      rows="3"
+                      value={quoteForm.notes}
+                      onChange={(e) => setQuoteForm((f) => ({ ...f, notes: e.target.value }))}
+                      placeholder="Tell us about fit, load, orientation, colour or any finishing requirements."
                       disabled={sendingQuote}
                     />
                   </label>

@@ -750,9 +750,9 @@ ON DUPLICATE KEY UPDATE name = VALUES(name);
 -- General / Contact FAQs
 INSERT INTO faqs (category, question, answer, sort_order) VALUES
 ('contact', 'How can I track my order?', 'Once your order is shipped, you will receive an SMS and email with the tracking ID and link. You can also track it anytime directly under My Orders in your profile.', 1),
-('contact', 'How does the 3D printing service work?', 'Simply upload your 3D model file (STL only), choose your preferred material (PLA, PETG, ABS, TPU), select infill density and surface finish. Our automated calculator gives you an instant quote to place your order!', 2),
+('contact', 'How does the 3D printing service work?', 'Simply upload your 3D model file (.STL, .OBJ, .STEP or .STP), choose your preferred material (PLA, PETG, ABS, TPU), select infill density and surface finish. Our automated calculator gives you an instant quote to place your order!', 2),
 ('contact', 'What payment methods do you accept?', 'We accept UPI (Google Pay, PhonePe, Paytm), Credit & Debit Cards (Visa, MasterCard, RuPay), Net Banking, and Cash on Delivery (COD) on eligible pin codes.', 3),
-('contact', 'What file formats are accepted for 3D printing?', 'We accept standard .STL files up to 100MB in size.', 4),
+('contact', 'What file formats are accepted for 3D printing?', 'We accept .STL, .OBJ, .STEP and .STP files up to 100MB in size.', 4),
 ('contact', 'Do you offer bulk discounts?', 'Yes! For large volume component orders or bulk 3D printing batches, please contact our support team via the form above or email us at info.printynozzle@gmail.com.', 5),
 ('contact', 'What is your return policy?', 'We provide a 7-day hassle-free replacement or return warranty on all electronic components in case of manufacturing defects.', 6);
 

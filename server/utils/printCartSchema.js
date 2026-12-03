@@ -152,6 +152,9 @@ const ensurePrintOrdersTable = async (conn) => {
           notes TEXT DEFAULT NULL,
           admin_notes TEXT DEFAULT NULL,
           estimated_delivery VARCHAR(100) DEFAULT '3-5 Working Days',
+          // Cut and Print: model split into sections that each fit the build volume.
+          cut_and_print TINYINT(1) DEFAULT 0,
+          section_count INT DEFAULT 1,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
           FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -193,6 +196,13 @@ const ensurePrintOrdersTable = async (conn) => {
         }
         if (!(await columnExists(conn, "printing_orders", "delivery_option"))) {
           await conn.query("ALTER TABLE `printing_orders` ADD COLUMN `delivery_option` VARCHAR(20) DEFAULT 'delivery' AFTER `shipping_cost`");
+        }
+        // Cut and Print columns.
+        if (!(await columnExists(conn, "printing_orders", "cut_and_print"))) {
+          await conn.query("ALTER TABLE `printing_orders` ADD COLUMN `cut_and_print` TINYINT(1) DEFAULT 0 AFTER `estimated_delivery`");
+        }
+        if (!(await columnExists(conn, "printing_orders", "section_count"))) {
+          await conn.query("ALTER TABLE `printing_orders` ADD COLUMN `section_count` INT DEFAULT 1 AFTER `cut_and_print`");
         }
       } catch (e) {
         if (!warned) console.warn("⚠️ Could not add printing_orders time columns:", e.message);
