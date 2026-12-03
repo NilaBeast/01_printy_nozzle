@@ -39,6 +39,14 @@ function buildQuoteMessage(q = {}) {
     `Material: ${line(q.material_name) || "—"}`,
     `Color: ${color}`,
     `Qty: ${Number(q.quantity) || 1}`,
+    q.scale_percent && Number(q.scale_percent) !== 100 ? `Scale: ${q.scale_percent}%` : null,
+    q.strength ? `Strength: ${q.strength}` : null,
+    q.infill_density ? `Infill: ${q.infill_density}%` : null,
+    q.layer_height ? `Layer height: ${q.layer_height} mm` : null,
+    q.surface_finish && q.surface_finish !== "standard" ? `Finish: ${q.surface_finish}` : null,
+    q.project_use ? `Project use: ${line(q.project_use)}` : null,
+    q.needed_by ? `Needed by: ${line(q.needed_by)}` : null,
+    q.customer_notes ? `Notes: ${line(q.customer_notes)}` : null,
     q.file_url ? `Model link: ${line(q.file_url)}` : null,
   ].filter((r) => r !== null);
   return rows.join("\n");

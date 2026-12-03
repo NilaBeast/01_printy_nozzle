@@ -3,15 +3,13 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
-import { AMFLoader } from "three/examples/jsm/loaders/AMFLoader.js";
-import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
-/* Every 3D-print file type we preview exactly as-uploaded. */
-export const SUPPORTED_MODEL_EXTS = ["stl", "obj", "3mf", "amf", "ply", "glb", "gltf"];
-export const SUPPORTED_MODEL_ACCEPT = ".stl,.obj,.3mf,.amf,.ply,.glb,.gltf";
+/* The only 3D-print file types accepted for upload and preview.
+   STL and OBJ are parsed for an exact 3D preview. STEP / STP files are
+   accepted for quoting (preview unavailable until a STEP loader is added). */
+export const SUPPORTED_MODEL_EXTS = ["stl", "obj", "step", "stp"];
+export const SUPPORTED_MODEL_ACCEPT = ".stl,.obj,.step,.stp";
 
 /* Build plate size (mm) — the coloured X/Y/Z axes are drawn from its centre. */
 const BED_SIZE_MM = 220;
@@ -42,7 +40,7 @@ const formatFileSize = (bytes) => {
 };
 
 /**
- * Pull every mesh geometry out of a parsed object (OBJ/3MF/AMF/GLTF…),
+ * Pull every mesh geometry out of a parsed object (OBJ…),
  * baking each mesh's world transform so the merged result matches the
  * file exactly — position, rotation and scale included.
  */
@@ -430,6 +428,7 @@ export default function ModelViewer3D({
 
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
 
   // Viewer chrome state
   const [showGrid, setShowGrid] = useState(true);
@@ -891,9 +890,9 @@ export default function ModelViewer3D({
         currentMeshRef.current = null;
       }
 
-      // STL / 3MF / AMF store geometry Z-up (like every slicer), while this
-      // viewer — and the support/overhang analysis below — work Y-up. Rotate
-      // once on load so models stand on the plate exactly as they print.
+      // STL stores geometry Z-up (like every slicer), while this viewer — and
+      // the support/overhang analysis below — work Y-up. Rotate once on load so
+      // models stand on the plate exactly as they print.
       if (zUp) geometry.rotateX(-Math.PI / 2);
 
       geometry.computeVertexNormals();
@@ -1053,8 +1052,10 @@ export default function ModelViewer3D({
     };
 
     const parseAndShow = async (buffer, ext, fileName, fileSizeMB, fileSizeBytes) => {
-      // Slicer-native formats are Z-up; OBJ / PLY / glTF are authored Y-up.
-      const zUp = ext === "stl" || ext === "3mf" || ext === "amf";
+      // STL is Z-up (like every slicer); OBJ is authored Y-up. This viewer and
+      // the support/overhang analysis work Y-up.
+      const zUp = ext === "stl";
+      setPreviewUnavailable(false);
       try {
         if (ext === "stl") {
           const geometry = new STLLoader().parse(buffer.slice(0));
@@ -1065,25 +1066,43 @@ export default function ModelViewer3D({
           const merged = mergeGeometries(extractGeometriesFromObject(obj));
           if (!merged) throw new Error("empty OBJ");
           processGeometry(merged, fileName, fileSizeMB, false, fileSizeBytes, zUp);
-        } else if (ext === "3mf") {
-          const group = new ThreeMFLoader().parse(buffer.slice(0));
-          const merged = mergeGeometries(extractGeometriesFromObject(group));
-          if (!merged) throw new Error("empty 3MF");
-          processGeometry(merged, fileName, fileSizeMB, false, fileSizeBytes, zUp);
-        } else if (ext === "amf") {
-          const group = new AMFLoader().parse(buffer.slice(0));
-          const merged = mergeGeometries(extractGeometriesFromObject(group));
-          if (!merged) throw new Error("empty AMF");
-          processGeometry(merged, fileName, fileSizeMB, false, fileSizeBytes, zUp);
-        } else if (ext === "ply") {
-          const geometry = new PLYLoader().parse(buffer.slice(0));
-          processGeometry(geometry.index ? geometry.toNonIndexed() : geometry, fileName, fileSizeMB, false, fileSizeBytes, zUp);
-        } else if (ext === "glb" || ext === "gltf") {
-          const loader = new GLTFLoader();
-          const gltf = await loader.parseAsync(buffer.slice(0), "");
-          const merged = mergeGeometries(extractGeometriesFromObject(gltf.scene));
-          if (!merged) throw new Error("empty GLTF");
-          processGeometry(merged, fileName, fileSizeMB, false, fileSizeBytes, zUp);
+        } else if (ext === "step" || ext === "stp") {
+          // STEP / STP files are accepted for quoting, but this three.js build
+          // has no STEP loader, so there is no 3D preview or instant analysis.
+          // The file is still accepted — our team will review it and confirm
+          // dimensions and pricing. Report zero dims/weight so the caller can
+          // show an info banner instead of rejecting the upload.
+          setLoading(false);
+          setLoadError(null);
+          setPreviewUnavailable(true);
+          setFileInfo({ name: fileName, sizeBytes: fileSizeBytes, demo: false });
+          const stepStats = {
+            fileName,
+            fileSizeMB,
+            dimensions: { x: 0, y: 0, z: 0 },
+            volumeCm3: 0,
+            surfaceAreaCm2: 0,
+            overhangAreaCm2: 0,
+            supportVolumeCm3: 0,
+            weightGrams: 0,
+            previewUnavailable: true,
+            isStep: true,
+          };
+          baseModelDataRef.current = {
+            fileName,
+            fileSizeMB,
+            dimensions: { x: 0, y: 0, z: 0 },
+            volumeCm3: 0,
+            surfaceAreaCm2: 0,
+            overhangAreaCm2: 0,
+            supportVolumeCm3: 0,
+            isSample: false,
+            displayHeight: 0,
+            displayMaxDim: 0,
+            previewUnavailable: true,
+          };
+          onAnalysisRef.current?.(stepStats);
+          return;
         } else {
           failLoad(`Unsupported file type ".${ext}". Please upload ${SUPPORTED_MODEL_EXTS.map((e) => "." + e.toUpperCase()).join(", ")}.`);
         }
@@ -1282,6 +1301,18 @@ export default function ModelViewer3D({
         {!loading && loadError && (
           <div className="model-viewer-error">
             <div className="mv-error-pill">{loadError}</div>
+          </div>
+        )}
+
+        {/* STEP files accepted for quoting — no 3D preview in this build */}
+        {!loading && previewUnavailable && (
+          <div className="model-viewer-info">
+            <div className="mv-info-pill">
+              <span style={{ fontWeight: 600 }}>STEP file accepted for quoting.</span>{" "}
+              3D preview is unavailable for STEP files in this viewer. Upload an
+              STL or OBJ to preview, or proceed to quote — our team will confirm
+              dimensions and pricing.
+            </div>
           </div>
         )}
 

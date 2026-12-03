@@ -46,13 +46,13 @@ const FAQ_DATA_RIGHT = [
     id: 4,
     question: "How does the 3D printing service work?",
     answer:
-      "Simply head over to our 3D Printing section, upload your CAD file (.STL, .OBJ, .3MF, .GLB), select your preferred material (PLA, PETG, ABS, Resin) and color, choose your infill percentage, and our industrial printers will manufacture and ship it to your doorstep.",
+      "Simply head over to our 3D Printing section, upload your CAD file (.STL, .OBJ, .STEP, .STP), select your preferred material (PLA, PETG, ABS, Resin) and color, choose your infill percentage, and our industrial printers will manufacture and ship it to your doorstep.",
   },
   {
     id: 5,
     question: "What file formats are accepted for 3D printing?",
     answer:
-      "We support standard 3D print formats (.STL, .OBJ, .3MF, .AMF, .PLY, .GLB, .GLTF) up to 100MB in size, previewed exactly as-uploaded. If your project requires 3D modeling assistance or file optimization, our engineering team can help.",
+      "We support standard 3D print formats (.STL, .OBJ, .STEP, .STP) up to 100MB in size. STL and OBJ files are previewed in the 3D viewer; STEP files are accepted for quoting and reviewed by our team.",
   },
   {
     id: 6,

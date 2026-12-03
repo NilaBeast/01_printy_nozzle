@@ -52,7 +52,7 @@ const buildPrintTimeline = (order) => {
 const uploadPrintFile = async (req, res) => {
   try {
     if (!req.file) {
-      return res.status(400).json({ success: false, message: "Please upload a 3D model file (.STL, .OBJ, .3MF, .GLB)" });
+      return res.status(400).json({ success: false, message: "Please upload a 3D model file (.STL, .OBJ, .STEP, .STP)" });
     }
 
     // Upload to Cloudinary as raw file
@@ -85,7 +85,7 @@ const uploadPrintFile = async (req, res) => {
  * (3D Printing → 3D Print Quotations in admin) AND handed to WhatsApp as a
  * wa.me deep link carrying the customer details + hosted model-file link.
  * POST /api/printing/quote (multipart: file + customer_* + model fields) */
-const QUOTE_FILE_EXTS = [".stl", ".obj", ".3mf", ".amf", ".ply", ".glb", ".gltf"];
+const QUOTE_FILE_EXTS = [".stl", ".obj", ".step", ".stp"];
 
 const createPrintQuotation = async (req, res) => {
   try {
@@ -128,7 +128,7 @@ const createPrintQuotation = async (req, res) => {
     }
     const ext = path.extname(req.file.originalname || "").toLowerCase();
     if (!QUOTE_FILE_EXTS.includes(ext)) {
-      return res.status(400).json({ success: false, message: "Only 3D model files are allowed (.STL, .OBJ, .3MF, .AMF, .PLY, .GLB, .GLTF)." });
+      return res.status(400).json({ success: false, message: "Only 3D model files are allowed (.STL, .OBJ, .STEP, .STP)." });
     }
 
     // Host the model so the WhatsApp message + admin panel can link it.
@@ -160,6 +160,9 @@ const createPrintQuotation = async (req, res) => {
     }
     const colorIdRaw = clean(body.color_id);
     const color_id = /^\d+$/.test(colorIdRaw) ? Number(colorIdRaw) : null;
+    // Cut and Print: model is split into sections that each fit the build volume.
+    const cutAndPrint = clean(body.cut_and_print) === "1" || clean(body.cut_and_print) === "true" ? 1 : 0;
+    const sectionCount = Math.max(1, numOrNull(body.section_count) || 1);
 
     const [result] = await db.query(
       `INSERT INTO print_quotations
@@ -169,8 +172,10 @@ const createPrintQuotation = async (req, res) => {
          file_name, file_url, file_public_id, file_size,
          dimension_x, dimension_y, dimension_z,
          material_id, material_name, color_id, color_name, custom_color_hex,
-         quantity, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new')`,
+         quantity, cut_and_print, section_count, infill_density, layer_height,
+         wall_loops, strength, surface_finish, scale_percent, project_use,
+         needed_by, customer_notes, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new')`,
       [
         customer_name,
         customer_phone,
@@ -195,6 +200,17 @@ const createPrintQuotation = async (req, res) => {
         clean(body.color_name) || null,
         clean(body.custom_color_hex) || null,
         Math.max(1, Math.min(99, parseInt(body.quantity, 10) || 1)),
+        cutAndPrint,
+        sectionCount,
+        Math.max(0, Math.min(100, parseInt(body.infill_density, 10) || 20)),
+        Math.max(0.08, Math.min(0.4, Number(body.layer_height) || 0.2)),
+        [2, 3, 4].includes(Number(body.wall_loops)) ? Number(body.wall_loops) : 2,
+        ["light", "standard", "strong"].includes(clean(body.strength)) ? clean(body.strength) : "standard",
+        clean(body.surface_finish) || "standard",
+        Math.max(10, Math.min(500, Number(body.scale_percent) || 100)),
+        clean(body.project_use) || null,
+        clean(body.needed_by) || null,
+        clean(body.customer_notes) || null,
       ]
     );
 
@@ -220,6 +236,17 @@ const createPrintQuotation = async (req, res) => {
       color_name: clean(body.color_name) || null,
       custom_color_hex: clean(body.custom_color_hex) || null,
       quantity: Math.max(1, Math.min(99, parseInt(body.quantity, 10) || 1)),
+      cut_and_print: cutAndPrint,
+      section_count: sectionCount,
+      infill_density: Math.max(0, Math.min(100, parseInt(body.infill_density, 10) || 20)),
+      layer_height: Math.max(0.08, Math.min(0.4, Number(body.layer_height) || 0.2)),
+      wall_loops: [2, 3, 4].includes(Number(body.wall_loops)) ? Number(body.wall_loops) : 2,
+      strength: ["light", "standard", "strong"].includes(clean(body.strength)) ? clean(body.strength) : "standard",
+      surface_finish: clean(body.surface_finish) || "standard",
+      scale_percent: Math.max(10, Math.min(500, Number(body.scale_percent) || 100)),
+      project_use: clean(body.project_use) || null,
+      needed_by: clean(body.needed_by) || null,
+      customer_notes: clean(body.customer_notes) || null,
     };
     const whatsapp_url = buildWhatsAppUrl(buildQuoteMessage(quotation), WHATSAPP_NUMBER);
 
@@ -566,6 +593,9 @@ const createPrintOrder = async (req, res) => {
       slicer_filament_grams,
       slicer_time_hours,
       slicer_support_grams,
+      // Cut and Print: model split into sections that each fit the build volume.
+      cut_and_print = 0,
+      section_count = 1,
       shipping_name, shipping_phone, shipping_address1,
       shipping_city, shipping_state, shipping_pincode,
       payment_method = "cod",
@@ -645,8 +675,8 @@ const createPrintOrder = async (req, res) => {
           shipping_name, shipping_phone, shipping_address1,
           shipping_city, shipping_state, shipping_pincode,
           company_name, company_address, company_gstin,
-          payment_method, payment_status, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          payment_method, payment_status, notes, cut_and_print, section_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           req.user.id, orderNumber, "confirmed",
           file_name, file_url, file_public_id || null, file_size || null,
@@ -662,6 +692,8 @@ const createPrintOrder = async (req, res) => {
           companyGstin,
           payment_method, payment_method === "cod" ? "pending" : "pending",
           notes || null,
+          Number(cut_and_print) || 0,
+          Math.max(1, Number(section_count) || 1),
         ]
       );
     } catch (insertErr) {
@@ -814,6 +846,17 @@ const createQrOrder = async (req, res) => {
     const wallLoops = [2, 3, 4].includes(Number(body.wall_loops)) ? Number(body.wall_loops) : 2;
     const surfaceFinish = clean(body.surface_finish) || "standard";
     const quantity = Math.max(1, Math.min(99, parseInt(body.quantity, 10) || 1));
+    // Cut and Print: model split into sections that each fit the build volume.
+    const qrCutAndPrint = clean(body.cut_and_print) === "1" || clean(body.cut_and_print) === "true" ? 1 : 0;
+    const qrSectionCount = Math.max(1, numOrNull(body.section_count) || 1);
+    // printing_orders has a single notes column. Preserve the complete brief
+    // from the quote screen for paid QR jobs as well.
+    const qrOrderNotes = [
+      clean(body.customer_notes) || clean(body.notes),
+      clean(body.project_use) ? `Use: ${clean(body.project_use)}` : "",
+      clean(body.needed_by) ? `Needed by: ${clean(body.needed_by)}` : "",
+      clean(body.strength) ? `Strength: ${clean(body.strength)}` : "",
+    ].filter(Boolean).join("\n") || null;
 
     const pricing = calculatePrintPrice({
       estimatedWeight,
@@ -859,8 +902,8 @@ const createQrOrder = async (req, res) => {
           subtotal, tax_amount, total_amount, shipping_cost, delivery_option,
           shipping_name, shipping_phone, shipping_email,
           shipping_address1, shipping_address2, shipping_city, shipping_state, shipping_pincode, shipping_country,
-          payment_method, payment_status, payment_screenshot_url, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          payment_method, payment_status, payment_screenshot_url, notes, cut_and_print, section_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           null, orderNumber, "confirmed",
           modelFile.originalname,
@@ -879,7 +922,9 @@ const createQrOrder = async (req, res) => {
           customer_name, customer_phone, customer_email || null,
           address1 || null, address2 || null, city || null, state || null, pincode || null, country || "India",
           "qr", "pending", screenshotUploaded.url,
-          clean(body.notes) || null,
+          qrOrderNotes,
+          qrCutAndPrint,
+          qrSectionCount,
         ]
       );
     } catch (insertErr) {
@@ -910,7 +955,7 @@ const createQrOrder = async (req, res) => {
             customer_name, customer_phone, address1 || null,
             city || null, state || null, pincode || null,
             "qr", "pending", screenshotUploaded.url,
-            clean(body.notes) || null,
+            qrOrderNotes,
           ]
         );
       } else {

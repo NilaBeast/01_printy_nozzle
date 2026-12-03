@@ -958,7 +958,7 @@ export default function Home() {
             </div>
 
             <p className="home-printing-step-subtitle">
-              Upload your .STL, .OBJ or .3MF file
+              Upload your .STL, .OBJ, .STEP or .STP file
             </p>
 
             <div

@@ -72,6 +72,20 @@ const ensureQuotationTable = async (conn) => {
     ["customer_state", "VARCHAR(100) DEFAULT NULL"],
     ["customer_pincode", "VARCHAR(10) DEFAULT NULL"],
     ["customer_country", "VARCHAR(100) DEFAULT 'India'"],
+    ["cut_and_print", "TINYINT(1) DEFAULT 0"],
+    ["section_count", "INT DEFAULT 1"],
+    // Store the same production brief the customer saw in the quote builder.
+    // These are deliberately separate from admin_notes so staff can filter and
+    // carry them through to an invoice without losing the customer's intent.
+    ["infill_density", "INT DEFAULT 20"],
+    ["layer_height", "DECIMAL(4,2) DEFAULT 0.20"],
+    ["wall_loops", "INT DEFAULT 2"],
+    ["strength", "VARCHAR(20) DEFAULT 'standard'"],
+    ["surface_finish", "VARCHAR(30) DEFAULT 'standard'"],
+    ["scale_percent", "DECIMAL(6,2) DEFAULT 100.00"],
+    ["project_use", "VARCHAR(100) DEFAULT NULL"],
+    ["needed_by", "VARCHAR(100) DEFAULT NULL"],
+    ["customer_notes", "TEXT DEFAULT NULL"],
   ];
   for (const [col, def] of extraCols) {
     try {
